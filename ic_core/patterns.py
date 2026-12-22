@@ -6,14 +6,17 @@ LINT_COMMANDS=("ruff","flake8","mypy","pyright","eslint","biome")
 def _strip_env(s):
     s=re.sub(r"^((?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)+)","",s.strip())
     return re.sub(r"^cd\s+[^&;]+&&\s*","",s).strip()
+def _has(s,phrases):
+    # whole words only, so "make" does not match "cmake" and "jest" does not match "majestic"
+    return any(re.search(r"(?<![\w./-])"+re.escape(x)+r"(?![\w-])",s) for x in phrases)
 def tags_for(command):
     s=_strip_env(command).lower(); out=[]
-    if any(x in s for x in TEST_COMMANDS): out.append("test")
-    if any(x in s for x in BUILD_COMMANDS): out.append("build")
-    if any(x in s for x in LINT_COMMANDS): out.append("lint")
+    if _has(s,TEST_COMMANDS): out.append("test")
+    if _has(s,BUILD_COMMANDS): out.append("build")
+    if _has(s,LINT_COMMANDS): out.append("lint")
     return out
 def is_test_file(path):
-    p=path.replace("\\","/").lstrip("./"); n=p.rsplit("/",1)[-1]
+    p=re.sub(r"^(?:\./)+","",path.replace("\\","/")); n=p.rsplit("/",1)[-1]
     return n.startswith("test_") or n.endswith(("_test.py",".test.js",".test.ts",".spec.js",".spec.ts")) or p.startswith(("tests/","test/"))
 def is_config_file(path):
     return path.replace("\\","/").lstrip("./").rsplit("/",1)[-1] in {"pyproject.toml","pytest.ini","tox.ini","setup.cfg","package.json","tsconfig.json"}

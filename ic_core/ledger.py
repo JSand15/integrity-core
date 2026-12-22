@@ -2,12 +2,20 @@ import json,os,re,tempfile,time
 from datetime import datetime,timezone
 from pathlib import Path
 from .patterns import tags_for
-_SECRET=re.compile(r"(?i)(\\b(?:key|token|secret|password|passwd|pass|authorization)\\b\\s*[=:]\\s*)[^\\s,;]+")
+_WORD=r"(?:api[_-]?key|access[_-]?key|private[_-]?key|key|token|secret|password|passwd|pass|authorization)"
+_VALUE=r"(?:\"[^\"]*\"|'[^']*'|(?:(?:Bearer|Basic|Token)\s+)?[^\s,;\"']+)"
+# NAME=value, NAME: value, "NAME": "value"; NAME may have a prefix or suffix, as in GITHUB_TOKEN
+_SECRET=re.compile(r"(?i)((?<![A-Za-z0-9])(?:[A-Za-z0-9]+[_-])*"+_WORD+r"(?:[_-][A-Za-z0-9]+)*[\"']?\s*[=:]\s*)"+_VALUE)
+_FLAG=re.compile(r"(?i)(--?(?:[A-Za-z0-9]+-)*"+_WORD+r"\s+)(?!-)"+_VALUE)
+_KNOWN=re.compile(r"(?<![A-Za-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[abeprs]-|AKIA)[A-Za-z0-9_./+=-]{6,}")
+_URL=re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+(?=@)")
 def redact(command,limit=500):
     if command is None:return None
     s=str(command)
-    s=_SECRET.sub(r"\\1[REDACTED]",s)
-    s=re.sub(r"(?i)(?:sk-|ghp-|gho-|xox[baprs]-|AKIA)[A-Za-z0-9_./+=:-]+","[REDACTED]",s)
+    s=_URL.sub(r"\1[REDACTED]",s)
+    s=_SECRET.sub(r"\1[REDACTED]",s)
+    s=_FLAG.sub(r"\1[REDACTED]",s)
+    s=_KNOWN.sub("[REDACTED]",s)
     return s[:limit]
 def session_ledger(inp,name="integrity"):
     root=os.environ.get("CLAUDE_PLUGIN_DATA") or tempfile.gettempdir()
@@ -24,7 +32,7 @@ def event_from_hook(inp):
         if isinstance(v,str):files.append(v)
         elif isinstance(v,list):files.extend(map(str,v))
     err=inp.get("error")
-    return {"v":1,"ts":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),"session":str(inp.get("session_id") or ""),"tool":str(inp.get("tool_name") or ""),"kind":"command" if cmd is not None else "edit","command":redact(cmd),"files":files[:100],"ok":not bool(err),"exit_code":None,"tags":tags_for(cmd or ""),"extra":{"error":str(err)[:500]} if err else {}}
+    return {"v":1,"ts":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),"session":str(inp.get("session_id") or ""),"tool":str(inp.get("tool_name") or ""),"kind":"command" if cmd is not None else "edit","command":redact(cmd),"files":files[:100],"ok":not bool(err),"exit_code":None,"tags":tags_for(cmd or ""),"extra":{"error":redact(err)} if err else {}}
 def append(path,event):
     p=Path(path);p.parent.mkdir(parents=True,exist_ok=True);data=(json.dumps(event,separators=(",",":"))+"\n").encode();fd=os.open(str(p),os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600)
     try:os.write(fd,data)
